@@ -1,6 +1,6 @@
 """Read numerical observations from the upstream report, never its HTML/JS as code."""
 import argparse
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 import json
 import math
@@ -163,6 +163,24 @@ def details(page, dates, names):
         raise ValueError("指数汇总/明细与指数 K 线分类不匹配")
     return rows, groups, [code_by_key[key] for key in daily]
 
+def source_stamp(page, as_of):
+    stamps = re.findall(
+        r"(数据抓取时间（北京时间）|更新时间)\s*<b>(\d{4}-\d{2}-\d{2} \d{2}:\d{2})</b>",
+        page,
+    )
+    if len(stamps) != 1:
+        raise ValueError("缺失或重复的源更新时间")
+    label, value = stamps[0]
+    beijing = ZoneInfo("Asia/Shanghai")
+    # The old label echoed an upstream UTC timestamp. The new label is already local.
+    stamp = datetime.fromisoformat(value).replace(
+        tzinfo=beijing if label == "数据抓取时间（北京时间）" else timezone.utc
+    ).astimezone(beijing)
+    if stamp.date() < date.fromisoformat(as_of):
+        raise ValueError("源更新时间早于数据日")
+    return stamp.strftime("%Y-%m-%d %H:%M")
+
+
 def extract(page):
     holding, dates, names, quotes, flows = (exported(page, item) for item in
                                           ("YPT", "DATA_D", "IDX_NAMES", "IDX_K", "IDX_Q"))
@@ -200,11 +218,8 @@ def extract(page):
             items.append([flow[j], o, h, l, c])
         index[i] = items
     funds, groups, matrix_order = details(page, dates, names)
-    stamp = re.findall(r"更新时间\s*<b>(\d{4}-\d{2}-\d{2} \d{2}:\d{2})</b>", page)
-    if len(stamp) != 1 or datetime.fromisoformat(stamp[0]).date() < date.fromisoformat(dates[-1]):
-        raise ValueError("缺失更新时间或早于数据日")
     return {
-        "schema": 2, "source": SOURCE, "asOf": dates[-1], "sourceUpdatedAt": stamp[0], "dates": dates,
+        "schema": 2, "source": SOURCE, "asOf": dates[-1], "sourceUpdatedAt": source_stamp(page, dates[-1]), "dates": dates,
         "holdings": [v if v > 0 else None for v in values],
         "funds": funds, "groups": groups, "matrixOrder": matrix_order, "indices": names, "flow": flows[0],
     }, index

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from update import daily_cell, exported, update, validate_dates
+from update import daily_cell, exported, source_stamp, update, validate_dates
 
 
 class UpdateTests(unittest.TestCase):
@@ -25,6 +25,18 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(daily_cell(src), expected)
         with self.assertRaises(ValueError):
             daily_cell("123倍")
+
+    def test_source_timestamp_is_normalized_once(self):
+        new = "数据抓取时间（北京时间） <b>2026-12-12 00:22</b>"
+        old = "更新时间 <b>2026-12-11 16:22</b>"
+        for html in (new, old):
+            with self.subTest(html=html):
+                self.assertEqual(source_stamp(html, "2026-12-12"), "2026-12-12 00:22")
+        for bad in ("", new + old, new + new, new.replace("00:22", "25:00")):
+            with self.subTest(html=bad), self.assertRaises(ValueError):
+                source_stamp(bad, "2026-12-12")
+        with self.assertRaises(ValueError):
+            source_stamp(new, "2026-12-13")
 
     def test_bad_dates(self):
         for dates in (["2026-11-27", "2026-11-26"], ["2026-11-26"] * 2, ["2026-11-21"]):

@@ -22,6 +22,7 @@ python -m unittest discover -s tools -p 'test_*.py'
 node --test test.mjs
 python -m http.server 8000 --directory dist
 ```
+- 源报表现用的「数据抓取时间（北京时间）」直接存为北京时间；旧版「更新时间」按 UTC 转换。交易日取报表数据日而非抓取日期。时间戳缺失、重复或早于数据日时保留旧数据。
 - Actions 北京时间周一至周五 16:13、周二至周六 00:24，以及周一至周六 09:37 补查。节假日或同一有效数据不产生 Git 提交。可以手动 Run workflow，并可用 `--input` 复核保存的公开源报表（原始响应不提交）。
 - 日期、缺值、代码、格式或历史校验失败时 Actions 标红，不覆盖上次有效数据或部署；修好源或适配器后手动重跑。只提交校验后的 `dist/data/` 数值快照，检测并发分支更新，不强推。
 - 和风险溢价看板共用 GitHub Pages；两个工作流均用同一组装脚本和并发组。更新 Git 后由同一 workflow 明确发布，避免 Actions 的推送不能触发下一个 workflow。
