@@ -12,9 +12,13 @@
   <header class="masthead">
     <div><a href="../../">策略看板</a><h1>宽基 ETF · 持仓水位</h1>
     <p id="stamp" role="status">正在读取已校验数据…</p></div>
-    <div class="controls"><button id="refresh" type="button">刷新数据</button><a href="https://wwww1998.github.io/national-team-etf-flow/">数据来源 ↗</a></div>
+    <div class="controls"><button id="refresh" type="button">刷新数据</button><a id="source" href="https://wwww1998.github.io/national-team-etf-flow/">数据来源 ↗</a></div>
   </header>
   <p class="notice">「持仓」指样本 ETF 的全市场资产规模（份额 × 单位净值），会随价格变动；「加仓力度」指全市场净申赎相对历史持仓峰值的比例，两者均非汇金实际仓位或买卖。</p>
+  <nav class="controls" aria-label="ETF 样本">
+    <label>统计范围 <select id="basket"><option value="core">国家队观察样本</option><option value="broad">全市场宽基 · 8 类</option></select></label>
+    <a href="#group-daily-title">指数逐日明细 ↓</a>
+  </nav>
   <noscript><p>请启用 JavaScript 查看交互图表。</p></noscript>
   <div id="report" hidden>
     <section aria-label="净申赎摘要">
@@ -22,6 +26,21 @@
     </section>
     <section aria-label="持仓水位及加仓力度">
       <div class="cards position-cards" id="position-cards"></div>
+    </section>
+    <section id="trend" class="panel" hidden>
+      <div class="section-head"><h2>资金与指数走势</h2><a id="original-trend">查看上游区间标注 ↗</a></div>
+      <p id="trend-note"></p>
+      <div class="range-buttons">
+        <button id="recent">近 250 日</button><button id="full">全部历史</button>
+        <button id="save-trend">下载高清图</button>
+      </div>
+      <div id="trend-chart" class="chart"></div>
+      <div class="reading"><output id="trend-read"></output><label>查看交易日 <input type="range" id="trend-day" min="0"></label></div>
+      <div class="zoom-controls">
+        <label>起始日 <input type="range" id="trend-start" min="0"></label>
+        <label>结束日 <input type="range" id="trend-end" min="0"></label>
+      </div>
+      <p>拖动平移，按住 Shift 滚轮缩放。也可用滑杆选择区间。金额单位为亿元，上证指数单位为点。</p>
     </section>
     <section class="panel" aria-labelledby="flow-title"><h2 id="flow-title">全篮子净申赎 · 近 21 个交易日</h2><p>单位：亿元。横线为零，红色净申购，绿色净赎回。</p><div class="table-scroll" tabindex="0" role="region" aria-label="近 21 日净申赎图"><div id="daily-chart" class="chart"></div></div></section>
     <section class="panel" aria-labelledby="hold-title">
@@ -62,7 +81,7 @@
     <section class="panel" aria-labelledby="fund-title"><h2 id="fund-title">分品种净申赎汇总</h2>
       <p>按指数分组，组内按近一月净申赎排序。金额单位亿元，份额单位亿份。</p>
       <div class="table-scroll" tabindex="0" role="region" aria-label="ETF 净申赎汇总"><table><thead><tr><th scope="col">ETF</th><th scope="col">最新份额</th><th scope="col">今日</th><th scope="col">近一周</th><th scope="col">近一月</th><th scope="col">近一月强度</th></tr></thead><tbody id="funds"></tbody></table></div>
-      <p>篮子标签沿用上游分类：「2025 末汇金持仓」为基础口径，「2026.10 救市」为后续纳入品种。标签不代表实时持仓。</p>
+      <p id="tags">篮子标签沿用上游分类：「2025 末汇金持仓」为基础口径，「2026.10 救市」为后续纳入品种。标签不代表实时持仓。</p>
     </section>
     <section class="panel" aria-labelledby="group-title"><h2 id="group-title">同类指数归集汇总</h2>
       <div class="table-scroll" tabindex="0" role="region" aria-label="同类指数归集汇总"><table><thead><tr><th scope="col">指数类别</th><th scope="col">今日</th><th scope="col">近一周</th><th scope="col">近一月</th><th scope="col">2025-12-31 份额（亿份）</th><th scope="col">2025-12-31 市值（亿元）</th><th scope="col">最新份额（亿份）</th><th scope="col">最新市值（亿元）</th><th scope="col">近一月强度</th></tr></thead><tbody id="groups"></tbody></table></div>

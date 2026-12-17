@@ -67,3 +67,16 @@ class UpdateTests(unittest.TestCase):
                 with patch("update.extract", return_value=(bad, {0: [[1]]})), self.assertRaises(ValueError):
                     update("", out)
                 self.assertEqual({p.name:p.read_bytes() for p in out.iterdir()}, first)
+
+    def test_trend_alignment(self):
+        import json
+        from update import parse_trend
+        market = dict(dates=["2026-11-26"], flow=[1.03], holdings=[12])
+        data = dict(d=market["dates"], c=[2], f=[1], h=[12], i=[None])
+        def parse(**changes):
+            return parse_trend("var DATA=" + json.dumps({**data, **changes}), market)
+        self.assertEqual(parse(), data)
+        for invalid in (dict(c=[]), dict(d=["2026-11-25"]), dict(f=[None]),
+                        dict(h=[15]), dict(i=["bad"])):
+            with self.assertRaises(ValueError):
+                parse(**invalid)

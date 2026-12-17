@@ -99,3 +99,20 @@ test('MSCI 中国 A50 ETF 代理用小数坐标分档，常规指数继续用点
   assert.ok(Number.isInteger(standard.min)&&Number.isInteger(standard.max));
   assert.deepEqual(candleScale([], 'MSCI中国A50'),{min:0,max:1,proxy:true});
 });
+
+test('两套样本的走势、历史峰值和指数文件分别对齐',()=>{
+  const load=name=>JSON.parse(readFileSync(new URL('./dist/data/'+name,import.meta.url)));
+  for(const prefix of ['', 'index-broad-']){
+    const m=load(prefix+'market.json'),t=m.trend;
+    assert.equal(m.source.endsWith('/broad.html'),Boolean(prefix));
+    assert.equal(m.funds.length,new Set(m.matrixOrder).size);
+    assert.deepEqual(t.d.slice(-m.dates.length),m.dates);
+    for(const k of 'cfih')assert.equal(t[k].length,t.d.length);
+    assert.equal(snapshot(m).peak,Math.max(...m.holdings.filter(Number.isFinite)));
+    m.indices.forEach((_,i)=>{
+      const rows=load(prefix+'index-'+i+'.json');
+      assert.equal(rows.length,m.dates.length);
+      if(i===0)assert.deepEqual(rows.map(r=>r[0]),m.flow);
+    });
+  }
+});

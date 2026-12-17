@@ -104,6 +104,12 @@ async function get(path){
   return r.json();
 }
 $('refresh').addEventListener('click',()=>location.reload());
+const broad=new URLSearchParams(location.search).get('basket')==='broad';
+const prefix=broad?'index-broad-':'';
+$('basket').value=broad?'broad':'core';
+$('basket').onchange=()=>location.assign($('basket').value==='broad'?'?basket=broad':'./');
+$('tags').hidden=broad;
+if(broad) $('source').href+='broad.html';
 function setup(market){
   if(market.schema!==2||!market.groups||!market.matrixOrder)throw Error('data schema mismatch');
   const s=snapshot(market);
@@ -206,7 +212,7 @@ function setup(market){
     $('index-read').textContent='正在加载指数数据…';
     try {
       const name=Number(select.value);
-      const rows=await get('./data/index-'+name+'.json');
+      const rows=await get('./data/'+prefix+'index-'+name+'.json');
       if(id!==request)return;
       if(rows.length!==market.dates.length)throw Error('date mismatch');
       indexRows=rows;$('index-day').disabled=false;drawIndex();
@@ -341,6 +347,7 @@ function setup(market){
     row($('group-matrix'),[label,...detail.map(matrixCell)]);
   }
   $('report').hidden=false;
+  if(market.trend)setupTrend(market.trend);
   $('hold-range').addEventListener('change',drawHold);
   select.addEventListener('change',selectIndex);
   [[ $('hold-chart'),drawHold ],[ $('daily-chart'),drawDaily ],[ $('index-chart'),drawIndex ]].forEach(([host,draw])=>{
@@ -352,7 +359,95 @@ function setup(market){
   });
   drawHold();drawDaily();selectIndex();
 }
-get('./data/market.json').then(setup).catch(e=>{
+get('./data/'+prefix+'market.json').then(setup).catch(e=>{
   console.error(e);
   $('stamp').textContent='数据暂不可用，未显示任何未经核验的数值。请稍后刷新。';
 });
+
+function setupTrend(data){
+  const host=$('trend-chart'), start=$('trend-start'), end=$('trend-end');
+  const n=data.d.length;
+  let lo=n-250,hi=n-1,drag;
+  $('trend').hidden=false;
+  $('original-trend').href=$('source').href.replace(/broad\.html$/,'')+(broad?'etf-flow-broad.html':'etf-flow.html');
+  $('trend-note').textContent='累计净申赎沿用上游自 '+data.d[0]+' 起的序列，缩放不重置。'+
+    (broad?'走势含更早的历史，持仓水位仍按下方报表覆盖期计算。':'');
+  start.max=end.max=n-1;
+  function change(first,size){
+    size=Math.min(n,Math.max(5,size));
+    lo=Math.max(0,Math.min(n-size,Math.round(first)));
+    hi=lo+size-1;
+    draw();
+  }
+  function draw(){
+    const c=chart(host,'持仓金额、累计净申赎、上证指数和每日净申赎');
+    const dates=data.d.slice(lo,hi+1);
+    const x=i=>c.left+(i+.5)*(c.right-c.left)/dates.length;
+    start.value=lo;end.value=hi;
+    start.setAttribute('aria-valuetext',dates[0]);end.setAttribute('aria-valuetext',dates.at(-1));
+    const section=(c.h-30)/3;
+    const label=(v,y,color)=>svg(c.root,'text',{x:c.left,y,style:'fill:'+color},v);
+    const series=(key,y,color)=>{
+      let path='',move=true;
+      data[key].slice(lo,hi+1).forEach((v,i)=>{
+        if(!Number.isFinite(v)){move=true;return;}
+        path+=(move?'M':'L')+x(i)+','+y(v);
+        move=false;
+      });
+      svg(c.root,'path',{d:path,stroke:color,fill:'none','stroke-width':1.6});
+    };
+    const blue='#225da5',gold='#a3580b';
+    label('持仓金额',14,blue);
+    svg(c.root,'text',{x:c.right,y:14,'text-anchor':'end',style:'fill:'+gold},'累计净申赎');
+    const y=axes(c,...limits([...data.h.slice(lo,hi+1),...data.c.slice(lo,hi+1)]),28,section-6);
+    series('h',y,blue);series('c',y,gold);
+    label('上证指数',section+14,'#675294');
+    series('i',axes(c,...limits(data.i.slice(lo,hi+1)),section+28,2*section-6),'#675294');
+    label('每日净申赎',2*section+14,'#324857');
+    flowBars(c,data.f.slice(lo,hi+1),section*2+28,section*3,x);
+    datesAxis(c,dates,x,c.h-7,true);
+    track(c,$('trend-day'),dates.length,x,24,section*3,i=>{
+      const j=lo+i;
+      return $('trend-read').textContent=dates[i]+' · 持仓 '+fmt(data.h[j])+' · 累计 '+fmt(data.c[j],true)+
+        ' · 上证 '+fmt(data.i[j])+' · 当日 '+fmt(data.f[j],true);
+    });
+  }
+  $('recent').onclick=()=>change(n-250,250);
+  $('full').onclick=()=>change(0,n);
+  start.oninput=()=>{const a=Math.min(+start.value,hi-4);change(a,hi-a+1);};
+  end.oninput=()=>change(lo,+end.value-lo+1);
+  host.onwheel=e=>{
+    if(!e.shiftKey||e.ctrlKey||e.metaKey)return;
+    e.preventDefault();
+    const size=hi-lo+1,next=Math.min(n,Math.max(5,Math.round(size*(e.deltaY>0?1.25:.8))));
+    change(lo+(size-next)*(e.clientX-host.getBoundingClientRect().left)/host.clientWidth,next);
+  };
+  host.onpointerdown=e=>{
+    if(e.pointerType!=='mouse'||e.button!==0)return;
+    drag={x:e.clientX,lo,size:hi-lo+1};
+    host.setPointerCapture(e.pointerId);
+  };
+  host.onpointermove=e=>{if(drag)change(drag.lo+(drag.x-e.clientX)*drag.size/host.clientWidth,drag.size);};
+  host.onlostpointercapture=()=>{drag=null;};
+  $('save-trend').onclick=async()=>{
+    const copy=host.firstChild.cloneNode(true);
+    const {clientWidth:w,clientHeight:h}=host;
+    copy.setAttribute('width',w*3);copy.setAttribute('height',h*3);
+    copy.setAttribute('font-size',11);
+    const img=new Image();
+    img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=w*3;canvas.height=h*3+84;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#234';ctx.font='bold 32px sans-serif';
+    ctx.fillText((broad?'全市场宽基':'国家队观察样本')+' · '+data.d[lo]+' — '+data.d[hi]+'（亿元 / 点）',12,54,w*3-24);
+    ctx.drawImage(img,0,84);
+    const a=document.createElement('a');
+    a.download=(broad?'broad':'core')+'-'+data.d[hi]+'.png';
+    a.href=canvas.toDataURL();a.click();
+  };
+  new ResizeObserver(draw).observe(host);
+  draw();
+}

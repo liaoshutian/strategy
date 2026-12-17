@@ -26,3 +26,8 @@ python -m http.server 8000 --directory dist
 - Actions 北京时间周一至周五 16:13、周二至周六 00:24，以及周一至周六 09:37 补查。节假日或同一有效数据不产生 Git 提交。可以手动 Run workflow，并可用 `--input` 复核保存的公开源报表（原始响应不提交）。
 - 日期、缺值、代码、格式或历史校验失败时 Actions 标红，不覆盖上次有效数据或部署；修好源或适配器后手动重跑。只提交校验后的 `dist/data/` 数值快照，检测并发分支更新，不强推。
 - 和风险溢价看板共用 GitHub Pages；两个工作流均用同一组装脚本和并发组。更新 Git 后由同一 workflow 明确发布，避免 Actions 的推送不能触发下一个 workflow。
+
+## 两套样本和资金走势
+默认保留国家队观察样本，`?basket=broad` 切换到[全市场 8 类宽基](https://wwww1998.github.io/national-team-etf-flow/broad.html)。两套报表各自计算峰值、申赎力度、价位分布，分别使用原文件和 `index-broad-*.json`，沿用发布白名单。选择范围不会合并两套样本。
+新增可选字段 trend，来自同站 etf-flow.html 和 etf-flow-broad.html 的数值。d 为交易日，c 为源站起点至当日累计净申赎，f 为当日净申赎，h 为持仓规模（均为亿元），i 为上证指数点位。宽基走势早于报表的部分只用于画图，不进入峰值。选择区间后可下载三倍分辨率 PNG。区间事件标注通过上游链接查看。
+本地复核用 `python tools/update.py --input /path/to/index.html`，同目录准备 broad.html 和两份走势 HTML。四页需来自同一批次，日期或字段不匹配时流水线中止，保留线上快照，待上游同步后重新运行。

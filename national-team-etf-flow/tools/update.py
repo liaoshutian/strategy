@@ -133,7 +133,7 @@ def details(page, dates, names):
             raise ValueError(f"缺失或无效的品种字段: {code}")
         code_by_key[key] = code
         rows.append([code, label, *vals, daily[key], category, exchange, tag])
-    if not 20 <= len(rows) <= 100 or len({row[0] for row in rows}) != len(rows) or daily.keys() != code_by_key.keys():
+    if not 20 <= len(rows) <= 250 or len({row[0] for row in rows}) != len(rows) or daily.keys() != code_by_key.keys():
         raise ValueError("品种数量异常、重复或汇总与明细不匹配")
 
     groups = []
@@ -229,12 +229,44 @@ def serialize(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n"
 
 
-def update(page, out):
+def parse_trend(page, market):
+    if page.count("var DATA=") != 1:
+        raise ValueError("走势数据缺失或重复")
+    data, _ = json.JSONDecoder().raw_decode(page.split("var DATA=")[1].lstrip())
+    dates = data["d"]
+    validate_dates(dates)
+    if dates[-len(market["dates"]):] != market["dates"]:
+        raise ValueError("走势图与报表交易日不一致")
+    for key in "cfih":
+        if len(data[key]) != len(dates) or any(
+            v is not None and not number(v) for v in data[key]
+        ):
+            raise ValueError("走势数据列不完整")
+    for key, expected in (("f", market["flow"]), ("h", market["holdings"])):
+        if data[key][-1] is None or abs(data[key][-1] - expected[-1]) > 0.11:
+            raise ValueError("走势与报表最新值不符")
+    return {k: data[k] for k in "dcfih"}
+
+
+def update(page, out, *, broad=False, trend=None):
     market, index = extract(page)
-    pinned = out / "market.json"
+    prefix = "index-broad-" if broad else ""
+    pinned = out / (prefix + "market.json")
+    if broad:
+        market["source"] = SOURCE + "broad.html"
+        if len(market["groups"]) != 9 or len(market["funds"]) < 100:
+            raise ValueError("全市场宽基范围异常")
+    elif len(market["funds"]) > 100:
+        raise ValueError("核心样本范围异常")
+    if trend is not None:
+        market["trend"] = parse_trend(trend, market)
     old = None
     if pinned.exists():
         old = json.loads(pinned.read_text(encoding="utf-8"))
+        if old.get("source") != market.get("source"):
+            raise ValueError("源地址变更")
+        if "trend" in old and not set(old["trend"]["d"]).issubset(market.get("trend", {}).get("d", [])):
+            raise ValueError("走势历史缩水")
         if old["asOf"] > market["asOf"] or not set(old["dates"]).issubset(market["dates"]):
             raise ValueError("上游回退或缩短历史，保留原有数据")
         if [r[0] for r in old["funds"]] != [r[0] for r in market["funds"]]:
@@ -247,7 +279,7 @@ def update(page, out):
         if any(v is not None and new_values.get(d) is None for d,v in old_values.items()):
             raise ValueError("持仓历史出现新缺口，保留原有数据")
     out.mkdir(parents=True, exist_ok=True)
-    files = {f"index-{i}.json": rows for i, rows in index.items()}
+    files = {prefix + f"index-{i}.json": rows for i, rows in index.items()}
     if (old is not None and old.get("sourceUpdatedAt") and
             {k: v for k, v in old.items() if k != "sourceUpdatedAt"} ==
             {k: v for k, v in market.items() if k != "sourceUpdatedAt"} and
@@ -255,7 +287,7 @@ def update(page, out):
                 (out / name).read_text(encoding="utf-8") == serialize(value)
                 for name, value in files.items())):
         market["sourceUpdatedAt"] = old["sourceUpdatedAt"]
-    files["market.json"] = market
+    files[pinned.name] = market
     with tempfile.TemporaryDirectory(dir=out) as staging:
         for name, value in files.items():
             (Path(staging) / name).write_text(serialize(value), encoding="utf-8")
@@ -264,21 +296,31 @@ def update(page, out):
     print(f'数据日 {market["asOf"]}，最长 {len(market["holdings"])} 行，{len(market["funds"])} 只 ETF')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, help="本地已保存的上游报表（验证用）")
-    parser.add_argument("--out", type=Path, default=DATA)
-    args = parser.parse_args()
-    if args.input:
-        body = args.input.read_bytes()
+def read_report(url, path):
+    if path:
+        body = path.read_bytes()
     else:
-        with urlopen(Request(SOURCE, headers={"User-Agent": "strategy-etf-dashboard/1.0"}), timeout=40) as stream:
-            if stream.geturl() != SOURCE or stream.headers.get_content_type() != "text/html":
+        with urlopen(Request(url, headers={"User-Agent": "strategy-etf-dashboard/1.0"}), timeout=40) as stream:
+            if stream.geturl() != url or stream.headers.get_content_type() != "text/html":
                 raise ValueError("非预期源地址或内容类型")
             body = stream.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise ValueError("源报表异常过大")
-    update(body.decode("utf-8"), args.out)
+    return body.decode("utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, help="本地上游 index.html，同目录读取宽基与两份走势图")
+    parser.add_argument("--out", type=Path, default=DATA)
+    args = parser.parse_args()
+    def read(name):
+        return read_report(SOURCE + name, args.input.with_name(name or args.input.name) if args.input else None)
+
+    for broad in (False, True):
+        report = read("broad.html" if broad else "")
+        trend = read("etf-flow-broad.html" if broad else "etf-flow.html")
+        update(report, args.out, broad=broad, trend=trend)
 
 
 if __name__ == "__main__":

@@ -66,3 +66,7 @@ button[aria-pressed="true"]{border-color:var(--blue);color:#154c93;background:#e
 .matrix small{display:block;font-size:.74rem}
 meter{width:4.5rem;height:.7rem;accent-color:currentColor}
 meter::-webkit-meter-optimum-value{background:currentColor}
+#trend-chart{height:clamp(28rem,44vw,36rem);cursor:grab;user-select:none}
+#trend-chart:active{cursor:grabbing}
+#trend-read{overflow-wrap:anywhere}
+#basket{max-width:100%}
