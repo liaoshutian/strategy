@@ -36,8 +36,8 @@ class RefreshTests(unittest.TestCase):
                    for d in self.days if a <= d <= b and d != self.missing_bond}
         return {"data": {"errcode": 0, "data": {"date": str(b), "yieldCurveMap": mapping}}}
 
-    def run_refresh(self, start=None, end=None):
-        return refresh(self.path, end or self.end, start, self.feed)
+    def run_refresh(self, start=None, end=None, *, allow_pending=False):
+        return refresh(self.path, end or self.end, start, self.feed, allow_pending=allow_pending)
 
     def test_bootstrap_and_idempotence(self):
         self.assertTrue(self.run_refresh())
@@ -64,6 +64,51 @@ class RefreshTests(unittest.TestCase):
         self.missing_bond = self.days[-1]
         with self.assertRaisesRegex(ValueError, "missing same-day"):
             self.run_refresh()
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_pending_latest_yield_is_retried_without_fabricating_data(self):
+        self.run_refresh()
+        before = self.path.read_bytes()
+        self.days.append(self.end)
+        self.missing_bond = self.end
+        self.assertFalse(self.run_refresh(allow_pending=True))
+        self.assertEqual(before, self.path.read_bytes())
+        self.missing_bond = None
+        self.assertTrue(self.run_refresh(allow_pending=True))
+        self.assertEqual(len(read_history(self.path)), 12)
+
+    def test_pending_yield_allows_only_complete_prefix(self):
+        self.run_refresh()
+        self.days.extend([self.end, self.end + timedelta(days=1)])
+        self.missing_bond = self.days[-1]
+        self.assertTrue(self.run_refresh(end=self.days[-1], allow_pending=True))
+        self.assertEqual(max(d for d, _ in read_history(self.path)), self.end)
+
+    def test_pending_interior_or_expired_or_explicit_gap_fails(self):
+        self.run_refresh()
+        before = self.path.read_bytes()
+        self.days.append(self.end)
+        self.missing_bond = self.end
+        with self.assertRaisesRegex(ValueError, "missing same-day"):
+            self.run_refresh(end=self.end + timedelta(days=8), allow_pending=True)
+        with self.assertRaisesRegex(ValueError, "missing same-day"):
+            self.run_refresh(start=self.days[0], allow_pending=True)
+        self.days.append(self.end + timedelta(days=1))
+        with self.assertRaisesRegex(ValueError, "missing same-day"):
+            self.run_refresh(end=self.days[-1], allow_pending=True)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_pending_does_not_relax_bootstrap_or_historical_checks(self):
+        self.missing_bond = self.days[-1]
+        with self.assertRaisesRegex(ValueError, "missing same-day"):
+            self.run_refresh(allow_pending=True)
+        self.assertFalse(self.path.exists())
+        self.missing_bond = None
+        self.run_refresh()
+        before = self.path.read_bytes()
+        self.missing_bond = self.days[-1]
+        with self.assertRaisesRegex(ValueError, "missing same-day"):
+            self.run_refresh(allow_pending=True)
         self.assertEqual(before, self.path.read_bytes())
 
     def test_partial_duplicate_and_invalid(self):

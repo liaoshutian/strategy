@@ -22,6 +22,7 @@ PE_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 BOND_URL = "https://www.amac.org.cn/portal/dataIndex/securities/yield/getYieldCurveData"
 CURVE = "Treasury Bond Term Structure"
 EARLIEST = date(2015, 1, 5)
+PENDING_YIELD_DAYS = 7  # Calendar days, including holiday publication delays.
 OUT = Path(__file__).resolve().parents[1] / "dist" / "data" / "csi.csv"
 
 
@@ -144,7 +145,7 @@ def read_history(path):
     return result
 
 
-def refresh(path, end, requested_start=None, get=download):
+def refresh(path, end, requested_start=None, get=download, *, allow_pending=False):
     old = read_history(path)
     last = max((d for d, _ in old), default=None)
     if last and last > end and requested_start is None:
@@ -172,8 +173,22 @@ def refresh(path, end, requested_start=None, get=download):
         if not old or bonds:
             raise ValueError("no index observations; not writing an empty or stale file")
         return False
-    if days - bonds.keys():
-        raise ValueError("AMAC missing same-day yield: " + ", ".join(str(d) for d in sorted(days - bonds.keys())))
+    missing = days - bonds.keys()
+    if missing:
+        detail = ", ".join(str(d) for d in sorted(missing))
+        # A valid but lagging AMAC response may omit only the newest, not-yet
+        # recorded sessions. Never skip an interior gap or an existing date.
+        first_missing = min(missing)
+        complete = days - missing
+        if (allow_pending and requested_start is None and last is not None
+                and first_missing > last and complete
+                and max(complete) < first_missing
+                and (end - first_missing).days <= PENDING_YIELD_DAYS):
+            print(f"::warning::AMAC pending same-day yield: {detail}; "
+                  "retaining only complete sessions; next refresh will retry.")
+            days = complete
+        else:
+            raise ValueError("AMAC missing same-day yield: " + detail)
     if len(days) < 3 and not old:
         raise ValueError("bootstrap returned fewer than three complete sessions")
     result = dict(old)
@@ -214,7 +229,7 @@ def main():
     if end > cutoff:
         parser.error("end is after the most recent eligible China date (19:00 cutoff)")
     try:
-        if not refresh(a.output, end, a.start):
+        if not refresh(a.output, end, a.start, allow_pending=a.start is None and a.end is None):
             print("No changes; retained the last valid CSV.")
     except (ValueError, KeyError, TypeError, InvalidOperation, OSError) as exc:
         parser.exit(1, f"Refresh rejected: {exc}\n")

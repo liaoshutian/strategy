@@ -23,7 +23,7 @@ python3 tools/merge_csv.py index.csv bond.csv erp-history.csv
 
 ## 自动更新与发布
 
-- [风险溢价 · 中证数据更新与发布](../.github/workflows/erp-update.yml) 在工作日北京时间 19:17 跑一次，21:43 再检查，也可在 Actions 点击 Run workflow。调度时间可能延迟。只在 CSV 实际变化时提交，成功部署后按实际交易数据日展示；手动触发即使无差异也可重新发布。失败保留已有提交，不用其他曲线、估值数据或 Wind 快照填补缺项。
+- [风险溢价 · 中证数据更新与发布](../.github/workflows/erp-update.yml) 在工作日北京时间 19:17 跑一次，21:43 再检查，也可在 Actions 点击 Run workflow。调度时间可能延迟。只在 CSV 实际变化时提交，成功部署后按实际交易数据日展示；手动触发即使无差异也可重新发布。上游异常保留已有提交并报错，不用其他曲线、估值数据或 Wind 快照填补缺项。默认自动刷新时，若 AMAC 仅缺尚未入库的末尾交易日且首个缺失日距查询截止日不超过 7 个自然日，则输出告警并只保留或写入之前齐备的交易日，后续自动补采；历史缺口、超期缺失、首次拉取或明确指定日期的回填仍严格报错。
 - `tools/update_csi.py` 从中证指数官网的指数表现接口取三个指数的滚动市盈率 `peg` 及 `close`，从[基金业协会中证产品页](https://www.amac.org.cn/sjtj/fwjgxxjcp/zzzs/)对应接口取中证国债到期收益率曲线 `Treasury Bond Term Structure` 的 10 年点。仅做同日匹配，日期按北京时间解读；三个指数和 10 年点齐备才写入 `dist/data/csi.csv`。数据使用与再发布须符合来源授权，不提交原始接口响应或私有数据。
 - 首次默认拉最近 45 个自然日；之后覆盖最近已知观测日往前 9 天至最新可查日期，以补齐错过的日子及修订。近月以外的历史可在有权使用时指定 `start_date` 与 `end_date` 分段回填；每次相差不超过 366 天，历史补录不覆盖区间之外的数据。页面不补缺口、不把样本区间冒充完整 Wind 历史。
 - 本地校验：`python -m unittest discover -s tools`、`node --test verify.mjs`。本地刷新：`python tools/update_csi.py`，可加 `--start YYYY-MM-DD --end YYYY-MM-DD`。测试使用模拟上游，不向 Git 写入。Pages 需选择 GitHub Actions 发布源；本 workflow 直接部署制品，不依赖 bot commit 触发另一条 workflow。
